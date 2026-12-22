@@ -121,6 +121,7 @@ td select{padding:3px 6px;font-size:12px;max-width:170px}
     <a href="#transactions" data-v="transactions">Transactions</a>
     <a href="#review" data-v="review" data-edit>Review<span class="badge" id="revBadge" hidden></span></a>
     <a href="#import" data-v="import" data-edit>Upload</a>
+    <a href="#costco" data-v="costco">Costco</a>
     <a href="#rainy" data-v="rainy">Rainy day</a>
     <a href="#setup" data-v="setup">Setup</a>
   </nav>
@@ -186,6 +187,28 @@ td select{padding:3px 6px;font-size:12px;max-width:170px}
       <div><b>Simplii, Wealthsimple</b>Any CSV or Excel file with a header row. The first time, you match its columns once and the page remembers the layout.</div>
       <div><b>Old Google Sheet</b>In the sheet, open <i>Master Data</i> → File → Download → CSV, then drop it here. Do the same for <i>Categories</i> to bring your keyword rules.</div>
     </div>
+  </section>
+
+  <section class="view" id="v-costco" hidden>
+    <div class="filters">
+      <label>Period<select id="coPeriod"></select></label>
+      <label>Card or account<select id="coAcct"></select></label>
+      <label>Type<select id="coType"></select></label>
+    </div>
+    <div class="kpis" id="coKpis"></div>
+    <div class="card">
+      <div class="head"><h2>Costco spending by month</h2><span class="note" id="coChartNote"></span></div>
+      <div class="chart" id="coChart"></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="head"><h2>By type</h2><span class="note">Warehouse, gas, Costco.ca, gift cards, membership</span></div><div class="bars" id="coTypes"></div></div>
+      <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+        <div class="card"><div class="head"><h2>By card or account</h2></div><div class="bars" id="coAccts"></div></div>
+        <div class="card"><div class="head"><h2>By year</h2></div><div class="tablewrap" id="coYears"></div></div>
+      </div>
+    </div>
+    <div class="card" id="coGaps"></div>
+    <div class="card"><div class="head"><h2 id="coTitle">Costco transactions</h2><span class="note" id="coSum"></span></div><div class="tablewrap" id="coTable"></div></div>
   </section>
 
   <section class="view" id="v-rainy" hidden>
@@ -403,8 +426,8 @@ function barList(el, list, noLink){
   el.innerHTML = list.length ? list.map(([k,v]) => `<div class="bar-row"><span class="nm" title="${esc(k)}">${esc(k)}</span><div class="track" title="${esc(k)}: ${money(v)}"><div class="fill" style="width:${Math.max(0,v)/max*100}%"></div></div><span class="amt">${money0(v)}</span></div>`).join("") : `<div class="empty">Nothing in this period.</div>`;
 }
 function niceMax(v){ if (v<=0) return 100; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1,1.5,2,2.5,3,4,5,6,8,10]) if (m*p>=v) return m*p; return 10*p; }
-function drawMonthChart(months, mm){
-  const el = $("#monthChart"); const W = 760, H = 240, L = 52, R = 8, T = 10, B = 26;
+function drawMonthChart(months, mm, target, costco){
+  const el = target || $("#monthChart"); const W = 760, H = 240, L = 52, R = 8, T = 10, B = 26;
   const max = niceMax(Math.max(...months.map(m => Math.max(mm[m].spend, mm[m].income)), 0));
   const iw = W-L-R, ih = H-T-B, step = iw/months.length, bw = Math.max(2, Math.min(16, step*0.34));
   const y = v => T + ih - Math.max(0,v)/max*ih;
@@ -422,12 +445,12 @@ function drawMonthChart(months, mm){
   const tip = el.querySelector(".tip"), svg = el.querySelector("svg");
   el.querySelectorAll(".hit").forEach(h => {
     const show = () => { const m = h.dataset.m, s = mm[m]; const bb = h.getBoundingClientRect(), ob = el.getBoundingClientRect();
-      tip.innerHTML = `<b>${mLabel(m)}</b><br>Spending ${money0(s.spend)}<br>Income ${money0(s.income)}<br>Saved ${money0(s.income-s.spend)}`;
+      tip.innerHTML = costco ? `<b>${mLabel(m)}</b><br>Costco ${money0(s.spend)}` : `<b>${mLabel(m)}</b><br>Spending ${money0(s.spend)}<br>Income ${money0(s.income)}<br>Saved ${money0(s.income-s.spend)}`;
       tip.hidden = false; const x = bb.left - ob.left + bb.width/2; tip.style.left = Math.min(Math.max(x, 70), ob.width-70)+"px"; tip.style.top = "8px";
       h.style.fill = "color-mix(in srgb, var(--ink) 7%, transparent)"; };
     const hide = () => { tip.hidden = true; h.style.fill = ""; };
     h.addEventListener("mouseenter", show); h.addEventListener("mouseleave", hide);
-    h.addEventListener("click", () => { S.t.period = "custom:"+h.dataset.m; location.hash = "#transactions"; });
+    h.addEventListener("click", () => { S.t.period = "custom:"+h.dataset.m; if (costco){ S.t.q = "COSTCO"; S.t.acct = "all"; S.t.cat = "all"; S.t.kind = "all"; } location.hash = "#transactions"; });
   });
 }
 
@@ -849,6 +872,82 @@ function simulate(pool, monthly, P, months){
   }
   return {out, short};
 }
+// ---------- costco ----------
+const CO = { period:"l36", acct:"all", type:"all", limit:150 };
+const CO_TYPES = ["Warehouse","Gas station","Costco.ca online","Gift cards","Membership","Refunds"];
+function isCostco(r){ return /COSTCO/i.test(r.ds||""); }
+function costcoType(r){
+  const u = String(r.ds||"").toUpperCase(), amt = (r.dr||0)-(r.cr||0);
+  if (amt < 0) return "Refunds";
+  if (/GAS/.test(u)) return "Gas station";
+  if (/ANNUAL|RENEWAL|MEMBERSHIP/.test(u)) return "Membership";
+  if (/UBER EATS|DOORDASH|GIFT CARD|E-GIFT/.test(u)) return "Gift cards";
+  if (/WWW COSTCO|COSTCO\.CA|COSTCO CA/.test(u)) return "Costco.ca online";
+  return "Warehouse";
+}
+function coRange(p){
+  if (p==="l12") return [addMonths(thisMonth,-11), thisMonth];
+  if (p==="l36") return [addMonths(thisMonth,-35), thisMonth];
+  if (p==="all") return ["2000-01", thisMonth];
+  return [p+"-01", p+"-12"];
+}
+function renderCostco(){
+  const all = S.rows.filter(isCostco).map(r => Object.assign(r, {_ct: costcoType(r)}));
+  const years = [...new Set(all.map(r => r.d.slice(0,4)))].sort().reverse();
+  fillSelect($("#coPeriod"), [["l36","Last 3 years"],["l12","Last 12 months"], ...years.map(y=>[y,y]), ["all","All time"]], CO.period);
+  fillSelect($("#coAcct"), [["all","All cards and accounts"], ...[...new Set(all.map(r=>r.a))].sort().map(a=>[a,a])], CO.acct);
+  fillSelect($("#coType"), [["all","All types"], ...CO_TYPES.map(t=>[t,t])], CO.type);
+  const range = coRange(CO.period), nMonths = monthsBetween(range[0] < (all.map(r=>r.d.slice(0,7)).sort()[0]||range[0]) ? (all.map(r=>r.d.slice(0,7)).sort()[0]||range[0]) : range[0], range[1]).length || 1;
+  const rows = all.filter(r => inRange(r, range) && (CO.acct==="all" || r.a===CO.acct) && (CO.type==="all" || r._ct===CO.type));
+  const net = rs => rs.reduce((t,r) => t + (r.dr||0)-(r.cr||0), 0);
+  const total = net(rows), gas = net(rows.filter(r=>r._ct==="Gas station")), visits = rows.filter(r=>(r.dr||0)>0).length;
+  $("#coKpis").innerHTML = [
+    ["Spent at Costco", money0(total), `${rows.length} transactions`],
+    ["A month on average", money0(total/nMonths), `over ${nMonths} ${nMonths===1?"month":"months"}`],
+    ["Gas", money0(gas), total ? `${Math.round(gas/total*100)}% of Costco spending` : ""],
+    ["Average purchase", money0(visits ? net(rows.filter(r=>(r.dr||0)>0))/visits : 0), "Per charge, refunds excluded"]
+  ].map(([l,v,s]) => `<div class="kpi"><span class="lab">${l}</span><span class="val">${v}</span><span class="sub">${esc(s)}</span></div>`).join("");
+  // monthly chart (reuses the month chart drawing with Costco totals as "spend")
+  const chartMonths = monthsBetween(range[0] < "2021-11" ? "2021-11" : range[0], range[1]).slice(-36);
+  const mm = {}; for (const m of chartMonths) mm[m] = {spend:0, income:0};
+  for (const r of rows){ const m = r.d.slice(0,7); if (mm[m]) mm[m].spend += (r.dr||0)-(r.cr||0); }
+  drawMonthChart(chartMonths, mm, $("#coChart"), true);
+  $("#coChartNote").textContent = "Hover a month for the total; click it to see that month's transactions";
+  // by type / account
+  const by = (key) => { const o = {}; for (const r of rows) o[r[key]] = (o[r[key]]||0) + (r.dr||0)-(r.cr||0); return Object.entries(o).filter(([,v])=>Math.abs(v)>0.005).sort((a,b)=>b[1]-a[1]); };
+  barList($("#coTypes"), by("_ct")); barList($("#coAccts"), by("a"));
+  // by year x type
+  const yrs = [...new Set(rows.map(r=>r.d.slice(0,4)))].sort();
+  $("#coYears").innerHTML = yrs.length ? `<table><thead><tr><th>Year</th>${CO_TYPES.map(t=>`<th class="num">${esc(t)}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>${yrs.map(y => { const ry = rows.filter(r=>r.d.startsWith(y));
+      return `<tr><td><b>${y}</b></td>${CO_TYPES.map(t=>`<td class="num">${money0(net(ry.filter(r=>r._ct===t)))}</td>`).join("")}<td class="num"><b>${money0(net(ry))}</b></td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">No Costco spending in this period.</div>`;
+  // gaps: card bills paid with no statement in the ledger, and possible duplicates
+  const D = S.derived, unpaid = {};
+  for (const r of S.rows){ if (r.c!=="Credit Cards" || D.matched.has(r.id) || !(r.dr>0) || !inRange(r, range)) continue;
+    const u = r.ds.toUpperCase(); const k = /ROG/.test(u) ? "Rogers Bank Mastercard" : /MBNA/.test(u) ? "MBNA Mastercard" : /TIRE/.test(u) ? "Canadian Tire Mastercard" : /PC FIN/.test(u) ? "PC Financial Mastercard" : null;
+    if (k){ unpaid[k] = unpaid[k] || {n:0, amt:0, first:r.d, last:r.d}; const e = unpaid[k]; e.n++; e.amt += r.dr; if (r.d<e.first) e.first=r.d; if (r.d>e.last) e.last=r.d; } }
+  const dups = []; const sorted = rows.filter(r=>(r.dr||0)>0).sort((a,b)=>a.d.localeCompare(b.d));
+  for (let i=0;i<sorted.length;i++) for (let j=i+1;j<sorted.length;j++){ const a = sorted[i], b = sorted[j];
+    if (dayNum(b.d)-dayNum(a.d) > 14) break;
+    if (a.a===b.a && Math.abs(a.dr-b.dr)<0.005 && a._ct!=="Gas station" && a._ct!=="Gift cards" && a.ds!==b.ds) dups.push([a,b]); }
+  const gapRows = Object.entries(unpaid);
+  $("#coGaps").innerHTML = `<div class="head"><h2>What may be missing</h2><span class="note">Costco in Canada takes Mastercard and debit only</span></div>
+    ${gapRows.length ? `<div>These Mastercards were paid from your bank in this period, but their statements are not in the ledger, so any Costco purchases on them are missing here:</div>
+      <div class="tablewrap"><table><thead><tr><th>Card</th><th class="num">Bills paid</th><th class="num">Amount</th><th>From</th><th>To</th></tr></thead><tbody>${gapRows.map(([k,e]) => `<tr><td>${esc(k)}</td><td class="num">${e.n}</td><td class="num">${money0(e.amt)}</td><td class="date">${e.first}</td><td class="date">${e.last}</td></tr>`).join("")}</tbody></table></div>
+      <div class="note">Upload those statements, or your Costco.ca order and warehouse receipt history, to fill the gap.</div>` : `<div class="note">Every Mastercard paid in this period has its statement in the ledger.</div>`}
+    ${dups.length ? `<div style="margin-top:8px"><b>Possible duplicates</b> (same card and amount within two weeks, different description):</div><ul>${dups.map(([a,b]) => `<li>${a.d} “${esc(a.ds)}” and ${b.d} “${esc(b.ds)}”: ${money(a.dr)}</li>`).join("")}</ul>` : ""}`;
+  // table
+  const list = rows.slice().sort((a,b)=>b.d.localeCompare(a.d)); const shown = list.slice(0, CO.limit);
+  $("#coTitle").textContent = `${list.length.toLocaleString("en-CA")} Costco transactions`;
+  $("#coSum").textContent = `Total ${money(total)}`;
+  $("#coTable").innerHTML = list.length ? `<table><thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Card or account</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>${shown.map(r => { const amt = (r.dr||0)-(r.cr||0);
+      return `<tr><td class="date">${r.d}</td><td class="desc">${esc(r.ds)}</td><td><span class="chip">${esc(r._ct)}</span></td><td>${esc(r.a)}</td><td class="muted">${esc(r.c||"Uncategorized")}</td><td class="num">${amt<0?"−":""}${money(Math.abs(amt))}</td></tr>`; }).join("")}</tbody></table>
+    ${list.length>shown.length ? `<div class="empty"><button id="coMore">Show ${Math.min(150, list.length-shown.length)} more</button></div>` : ""}` : `<div class="empty">No Costco transactions match.</div>`;
+  const more = $("#coMore"); if (more) more.onclick = () => { CO.limit += 150; renderCostco(); };
+}
+$("#coPeriod").onchange = e => { CO.period = e.target.value; CO.limit = 150; renderCostco(); };
+$("#coAcct").onchange = e => { CO.acct = e.target.value; CO.limit = 150; renderCostco(); };
+$("#coType").onchange = e => { CO.type = e.target.value; CO.limit = 150; renderCostco(); };
+
 function renderRainy(){
   if (!S.derived) return; const P = plan(), c = cfg(), dis = S.canEdit ? "" : " disabled";
   document.querySelectorAll("#v-rainy [data-edit]").forEach(e => e.hidden = !S.canEdit);
@@ -947,7 +1046,7 @@ $("#rdAdd").onclick = () => { const name = $("#rdNewName").value.trim(), type = 
   enqueue(() => S.db.doc("assets/"+id).set({name, type, cur:"CAD", value:null, asOf:""})).then(() => { $("#rdNewName").value = ""; }).catch(e => toast(errMsg(e))); };
 
 // ---------- routing ----------
-const VIEWS = ["overview","transactions","review","import","rainy","setup"];
+const VIEWS = ["overview","transactions","review","import","costco","rainy","setup"];
 function route(){ let v = (location.hash||"").slice(1); if (!VIEWS.includes(v)) v = "overview"; if (!S.canEdit && (v==="import"||v==="review")) v = "overview"; S.view = v;
   VIEWS.forEach(x => { $("#v-"+x).hidden = x!==v; });
   document.querySelectorAll("#tabs a").forEach(a => { if (a.dataset.v===v) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
@@ -963,7 +1062,7 @@ function render(){
       ? `<h2>Start by uploading your history</h2><div class="muted">Open <a href="#import">Upload</a> and drop the Master Data CSV from your Google Sheet, then your CIBC card CSV and Rogers PDF statements.</div>`
       : `<h2>No transactions yet</h2><div class="muted">This ledger is empty. Sourav adds statements from the Upload tab.</div>`; }
   else gate.hidden = true;
-  if (S.view==="overview") renderOverview(); else if (S.view==="transactions") renderTransactions(); else if (S.view==="review") renderReview(); else if (S.view==="setup") renderSetup(); else if (S.view==="import") renderFiles(); else if (S.view==="rainy") renderRainy();
+  if (S.view==="overview") renderOverview(); else if (S.view==="transactions") renderTransactions(); else if (S.view==="review") renderReview(); else if (S.view==="setup") renderSetup(); else if (S.view==="import") renderFiles(); else if (S.view==="rainy") renderRainy(); else if (S.view==="costco") renderCostco();
 }
 
 // ---------- events ----------
