@@ -123,6 +123,7 @@ td select{padding:3px 6px;font-size:12px;max-width:170px}
     <a href="#import" data-v="import" data-edit>Upload</a>
     <a href="#costco" data-v="costco">Costco</a>
     <a href="#amazon" data-v="amazon">Amazon</a>
+    <a href="#walmart" data-v="walmart">Walmart</a>
     <a href="#rainy" data-v="rainy">Rainy day</a>
     <a href="#setup" data-v="setup">Setup</a>
   </nav>
@@ -192,6 +193,7 @@ td select{padding:3px 6px;font-size:12px;max-width:170px}
 
   <section class="view" id="v-costco" hidden></section>
   <section class="view" id="v-amazon" hidden></section>
+  <section class="view" id="v-walmart" hidden></section>
 
   <section class="view" id="v-rainy" hidden>
     <div class="card" id="rdCorpus"></div>
@@ -871,7 +873,14 @@ const MERCH = {
       if (/AUDIBLE|KINDLE|PRIME VIDEO|DIGITAL|DIGI/.test(u)) return "Digital"; return "Orders"; },
     focus: "Prime membership", focusLab: "Prime membership", dupSkip: ["Prime membership","Digital"],
     cardsNote: "Amazon takes any card, so every card without statements is a gap",
-    fill: "your amazon.ca order history" }
+    fill: "your amazon.ca order history" },
+  walmart: { name:"Walmart", q:"WAL", match: /WAL[- ]?MART|WALMART|WM SUPERCENTER/i,
+    types: ["In store","Walmart.ca online","Klarna instalments","Refunds"],
+    typeNote: "In-store visits, walmart.ca orders and Klarna instalments",
+    type(u){ if (/KLARNA/.test(u)) return "Klarna instalments"; if (/WALMART\.CA|WALMART CA|WWW\.WALMART/.test(u)) return "Walmart.ca online"; return "In store"; },
+    focus: "Walmart.ca online", focusLab: "Walmart.ca online", dupSkip: ["Klarna instalments"],
+    cardsNote: "Walmart takes any card, so every card without statements is a gap",
+    fill: "e-receipts from the Walmart app" }
 };
 const MS = {}; for (const k in MERCH) MS[k] = { period:"l36", acct:"all", type:"all", limit:150 };
 function merchType(cfgM, r){ return ((r.dr||0)-(r.cr||0)) < 0 ? "Refunds" : cfgM.type(String(r.ds||"").toUpperCase()); }
@@ -1047,7 +1056,7 @@ $("#rdAdd").onclick = () => { const name = $("#rdNewName").value.trim(), type = 
   enqueue(() => S.db.doc("assets/"+id).set({name, type, cur:"CAD", value:null, asOf:""})).then(() => { $("#rdNewName").value = ""; }).catch(e => toast(errMsg(e))); };
 
 // ---------- routing ----------
-const VIEWS = ["overview","transactions","review","import","costco","amazon","rainy","setup"];
+const VIEWS = ["overview","transactions","review","import","costco","amazon","walmart","rainy","setup"];
 function route(){ let v = (location.hash||"").slice(1); if (!VIEWS.includes(v)) v = "overview"; if (!S.canEdit && (v==="import"||v==="review")) v = "overview"; S.view = v;
   VIEWS.forEach(x => { $("#v-"+x).hidden = x!==v; });
   document.querySelectorAll("#tabs a").forEach(a => { if (a.dataset.v===v) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
@@ -1063,7 +1072,7 @@ function render(){
       ? `<h2>Start by uploading your history</h2><div class="muted">Open <a href="#import">Upload</a> and drop the Master Data CSV from your Google Sheet, then your CIBC card CSV and Rogers PDF statements.</div>`
       : `<h2>No transactions yet</h2><div class="muted">This ledger is empty. Sourav adds statements from the Upload tab.</div>`; }
   else gate.hidden = true;
-  if (S.view==="overview") renderOverview(); else if (S.view==="transactions") renderTransactions(); else if (S.view==="review") renderReview(); else if (S.view==="setup") renderSetup(); else if (S.view==="import") renderFiles(); else if (S.view==="rainy") renderRainy(); else if (S.view==="costco") renderMerchant("costco"); else if (S.view==="amazon") renderMerchant("amazon");
+  if (S.view==="overview") renderOverview(); else if (S.view==="transactions") renderTransactions(); else if (S.view==="review") renderReview(); else if (S.view==="setup") renderSetup(); else if (S.view==="import") renderFiles(); else if (S.view==="rainy") renderRainy(); else if (S.view==="costco") renderMerchant("costco"); else if (S.view==="amazon") renderMerchant("amazon"); else if (S.view==="walmart") renderMerchant("walmart");
 }
 
 // ---------- events ----------
