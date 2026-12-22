@@ -512,7 +512,7 @@ function renderSetup(){
   $("#acctTable").querySelectorAll("select[data-am],select[data-ac]").forEach(s => s.onchange = () => {
     const a = s.dataset.am || s.dataset.ac; const accounts = Object.assign({}, (S.cfg||{}).accounts||{}); accounts[a] = Object.assign({}, cfg().accounts[a]||{}, s.dataset.am ? {member:s.value} : {country:s.value}); saveCfg({accounts}); });
   $("#cardInfo").innerHTML = `<div class="stats"><span><b>${D.matched.size}</b> ${D.matched.size===1?"payment":"payments"} matched to an uploaded card statement (left out as transfers)</span>
-    <span><b>${D.unmatched}</b> ${D.unmatched===1?"payment":"payments"} with no card statement yet (${money0(D.unmatchedAmt)}), counted as spending until you upload that card</span></div>`;
+    <span><b>${D.unmatched}</b> ${D.unmatched===1?"payment":"payments"} with no card statement yet (${money0(D.unmatchedAmt)}), ${c.kinds["Credit Cards"]==="transfer" ? "also left out, so only the purchases on each card count. Upload that card's statement to see its purchases" : "counted as spending until you upload that card"}</span></div>`;
   $("#fxInr").value = c.fx.INR; $("#fxInr").disabled = !S.canEdit;
   fillSelect($("#ruleC"), D.cats.filter(x=>x!=="Uncategorized").map(x=>[x,x]), $("#ruleC").value);
   document.querySelectorAll("[data-edit]").forEach(e => { if (!e.matches("nav a")) e.hidden = !S.canEdit; });
